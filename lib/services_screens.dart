@@ -107,9 +107,18 @@ class _SeatSwapScreenState extends State<SeatSwapScreen> {
             valueListenable: seatSwaps,
             builder: (_, list, __) => ListView.builder(
               padding: const EdgeInsets.all(12),
-              itemCount: list.length,
+              itemCount: list.length + 1,
               itemBuilder: (_, idx) {
-                final s = list[idx];
+                if (idx == 0) {
+                  return const Padding(
+                    padding: EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      'Note: Sirf valid confirmed ticket holders ke liye — seat adjustment TTE ki sahmati se hi karein.',
+                      style: TextStyle(fontSize: 12, color: muted),
+                    ),
+                  );
+                }
+                final s = list[idx - 1];
                 final accepted = s.acceptedBy != null;
                 return Card(
                   child: Padding(
@@ -1594,13 +1603,13 @@ class WifiRequiredScreen extends StatelessWidget {
   );
 }
 
-// 16. CIGARETTE REQUIRED
+// 16. SMOKING RULES & FINE INFO
 class CigaretteRequiredScreen extends StatelessWidget {
   const CigaretteRequiredScreen({super.key});
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Smoking Zone & Rules')),
+    appBar: AppBar(title: const Text('Smoking Rules & Fine Info')),
     body: ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -1617,7 +1626,7 @@ class CigaretteRequiredScreen extends StatelessWidget {
               SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  'Train aur Railway Station platform par smoking karna kanoonan mana hai (Railways Act ke tahat ₹200+ jurmana).',
+                  'Train aur Railway Station platform par smoking karna kanoonan mana hai (Railways Act & COTPA ke tahat ₹200+ jurmana).',
                   style: TextStyle(fontWeight: FontWeight.w600),
                 ),
               ),
@@ -1628,21 +1637,10 @@ class CigaretteRequiredScreen extends StatelessWidget {
         const Card(
           child: ListTile(
             leading: Icon(Icons.info_outline, color: amber),
-            title: Text('Designated Zone'),
+            title: Text('No Smoking Inside Premises'),
             subtitle: Text(
-              'Station ke main exit gate ke bahar hi smoking / paan shop zones dekhein.',
+              'Kripya station premises aur coaches ke andar smoking na karein. Smoking sirf station campus ke bahar hi allowed hai.',
             ),
-          ),
-        ),
-        const SizedBox(height: 10),
-        FilledButton.icon(
-          icon: const Icon(Icons.map),
-          label: const Text('Find Shops Outside Station (Maps)'),
-          onPressed: () => launchUrl(
-            Uri.parse(
-              'https://www.google.com/maps/search/?api=1&query=shops+outside+railway+station',
-            ),
-            mode: LaunchMode.externalApplication,
           ),
         ),
       ],
