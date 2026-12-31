@@ -356,6 +356,14 @@ class _HomeState extends State<Home> {
             ],
           ),
         ),
+        const Padding(
+          padding: EdgeInsets.only(top: 16, bottom: 8),
+          child: Text(
+            'Disclaimer: Rail Circle ek independent passenger community app hai. Iska Indian Railways, IRCTC, CRIS, ya NTES se koi official sambandh nahi hai.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 11, color: muted),
+          ),
+        ),
       ],
     ),
   );
