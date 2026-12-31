@@ -29,7 +29,8 @@ jobs:
             --dart-define=FB_API_KEY=${{ vars.FB_API_KEY }} \
             --dart-define=FB_APP_ID=${{ vars.FB_APP_ID }} \
             --dart-define=FB_SENDER_ID=${{ vars.FB_SENDER_ID }} \
-            --dart-define=FB_PROJECT_ID=${{ vars.FB_PROJECT_ID }}
+            --dart-define=FB_PROJECT_ID=${{ vars.FB_PROJECT_ID }} \
+            --dart-define=RAIL_API_KEY=${{ secrets.RAIL_API_KEY }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: build/web
