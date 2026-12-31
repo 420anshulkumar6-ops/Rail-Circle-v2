@@ -409,8 +409,39 @@ class _ChatTabState extends State<ChatTab> {
     return user != null;
   }
 
+  Future<bool> _ensureGuidelines() async {
+    if (acceptedGuidelines) return true;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Community Guidelines'),
+        content: const Text(
+          '• Sirf sahi aur helpful train/station updates post karein.\n'
+          '• Spam, galat afwah, ya abusive bhasha mana hai.\n'
+          '• Apna PNR ya personal mobile number kabhi public chat me na daalein.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('I Agree'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      acceptGuidelines();
+      return true;
+    }
+    return false;
+  }
+
   Future<void> guard(Future<void> Function() action) async {
     if (!await signedIn()) return;
+    if (!await _ensureGuidelines()) return;
     try {
       await action();
     } catch (e) {
@@ -475,175 +506,190 @@ class _ChatTabState extends State<ChatTab> {
   );
 
   @override
-  Widget build(BuildContext context) => StreamBuilder<List<Msg>>(
-    stream: stream,
-    builder: (context, snap) {
-      final list = snap.data ?? [];
-      final top =
-          list
-              .where((m) => m.pinned || (m.likes >= 5 && m.likes > m.dislikes))
-              .toList()
-            ..sort((a, b) => b.likes - a.likes);
-      final topLines = top.take(3).map((m) => '• ${m.text}').toList();
-      final banner = topLines.isEmpty
-          ? 'Important updates yahan aayenge'
-          : topLines.join('\n');
+  Widget build(BuildContext context) => ValueListenableBuilder<Set<String>>(
+    valueListenable: blockedUsers,
+    builder: (context, blocked, _) => StreamBuilder<List<Msg>>(
+      stream: stream,
+      builder: (context, snap) {
+        final rawList = snap.data ?? [];
+        final list = rawList.where((m) => !blocked.contains(m.author)).toList();
+        final top =
+            list
+                .where(
+                  (m) => m.pinned || (m.likes >= 5 && m.likes > m.dislikes),
+                )
+                .toList()
+              ..sort((a, b) => b.likes - a.likes);
+        final topLines = top.take(3).map((m) => '• ${m.text}').toList();
+        final banner = topLines.isEmpty
+            ? 'Important updates yahan aayenge'
+            : topLines.join('\n');
 
-      return Column(
-        children: [
-          Container(
-            margin: const EdgeInsets.fromLTRB(12, 10, 12, 6),
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: amber,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const Icon(Icons.campaign, color: ink, size: 18),
-                    const SizedBox(width: 6),
-                    const Expanded(
-                      child: Text(
-                        'IMPORTANT UPDATES',
-                        style: TextStyle(
-                          color: ink,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 0.6,
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(),
-                      tooltip: 'Share Screenshot on WhatsApp',
-                      icon: const Icon(Icons.share, color: ink, size: 20),
-                      onPressed: () => widget.onShareScreenshot(banner),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  banner,
-                  style: const TextStyle(
-                    color: ink,
-                    fontWeight: FontWeight.bold,
-                    height: 1.35,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: snap.hasError
-                ? Center(child: Text('${snap.error}'))
-                : ListView.builder(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    itemCount: list.length,
-                    itemBuilder: (_, idx) {
-                      final m = list[idx];
-                      return Card(
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(14, 10, 6, 8),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Text(
-                                    m.author,
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      color: amber,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    m.timeLabel,
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      color: muted,
-                                    ),
-                                  ),
-                                  const Spacer(),
-                                  PopupMenuButton<String>(
-                                    padding: EdgeInsets.zero,
-                                    onSelected: (v) {
-                                      if (v == 'Copy') {
-                                        Clipboard.setData(
-                                          ClipboardData(text: m.text),
-                                        );
-                                        toast('Copied');
-                                      } else if (v == 'WhatsApp') {
-                                        widget.onShareScreenshot(m.text);
-                                      } else if (v == 'Report') {
-                                        _reportDialog(m);
-                                      }
-                                    },
-                                    itemBuilder: (_) => const [
-                                      PopupMenuItem(
-                                        value: 'Copy',
-                                        child: Text('Copy'),
-                                      ),
-                                      PopupMenuItem(
-                                        value: 'WhatsApp',
-                                        child: Text('WhatsApp Share'),
-                                      ),
-                                      PopupMenuItem(
-                                        value: 'Report',
-                                        child: Text('Report'),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                m.text,
-                                style: const TextStyle(fontSize: 15),
-                              ),
-                              const SizedBox(height: 8),
-                              Row(
-                                children: [
-                                  thumb(m, true),
-                                  const SizedBox(width: 8),
-                                  thumb(m, false),
-                                ],
-                              ),
-                            ],
+        return Column(
+          children: [
+            Container(
+              margin: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: amber,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.campaign, color: ink, size: 18),
+                      const SizedBox(width: 6),
+                      const Expanded(
+                        child: Text(
+                          'IMPORTANT UPDATES',
+                          style: TextStyle(
+                            color: ink,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.6,
                           ),
                         ),
-                      );
-                    },
+                      ),
+                      IconButton(
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(),
+                        tooltip: 'Share Screenshot on WhatsApp',
+                        icon: const Icon(Icons.share, color: ink, size: 20),
+                        onPressed: () => widget.onShareScreenshot(banner),
+                      ),
+                    ],
                   ),
-          ),
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.all(8),
-              child: TextField(
-                controller: input,
-                maxLength: 200,
-                decoration: InputDecoration(
-                  hintText: 'Live update likhein (e.g. Coach B2 me bheed)...',
-                  counterText: '',
-                  suffixIcon: IconButton(
-                    icon: const Icon(Icons.send, color: amber),
-                    onPressed: post,
+                  const SizedBox(height: 6),
+                  Text(
+                    banner,
+                    style: const TextStyle(
+                      color: ink,
+                      fontWeight: FontWeight.bold,
+                      height: 1.35,
+                    ),
                   ),
-                ),
-                onSubmitted: (_) => post(),
+                ],
               ),
             ),
-          ),
-        ],
-      );
-    },
+            Expanded(
+              child: snap.hasError
+                  ? Center(child: Text('${snap.error}'))
+                  : ListView.builder(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      itemCount: list.length,
+                      itemBuilder: (_, idx) {
+                        final m = list[idx];
+                        return Card(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(14, 10, 6, 8),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Text(
+                                      m.author,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: amber,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      m.timeLabel,
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        color: muted,
+                                      ),
+                                    ),
+                                    const Spacer(),
+                                    PopupMenuButton<String>(
+                                      padding: EdgeInsets.zero,
+                                      onSelected: (v) {
+                                        if (v == 'Copy') {
+                                          Clipboard.setData(
+                                            ClipboardData(text: m.text),
+                                          );
+                                          toast('Copied');
+                                        } else if (v == 'WhatsApp') {
+                                          widget.onShareScreenshot(m.text);
+                                        } else if (v == 'Report') {
+                                          _reportDialog(m);
+                                        } else if (v == 'Block') {
+                                          blockUser(m.author);
+                                          toast(
+                                            '${m.author} ko block kar diya gaya',
+                                          );
+                                        }
+                                      },
+                                      itemBuilder: (_) => const [
+                                        PopupMenuItem(
+                                          value: 'Copy',
+                                          child: Text('Copy'),
+                                        ),
+                                        PopupMenuItem(
+                                          value: 'WhatsApp',
+                                          child: Text('WhatsApp Share'),
+                                        ),
+                                        PopupMenuItem(
+                                          value: 'Report',
+                                          child: Text('Report'),
+                                        ),
+                                        PopupMenuItem(
+                                          value: 'Block',
+                                          child: Text('Block User'),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  m.text,
+                                  style: const TextStyle(fontSize: 15),
+                                ),
+                                const SizedBox(height: 8),
+                                Row(
+                                  children: [
+                                    thumb(m, true),
+                                    const SizedBox(width: 8),
+                                    thumb(m, false),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+            SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(8),
+                child: TextField(
+                  controller: input,
+                  maxLength: 200,
+                  decoration: InputDecoration(
+                    hintText: 'Live update likhein (e.g. Coach B2 me bheed)...',
+                    counterText: '',
+                    suffixIcon: IconButton(
+                      icon: const Icon(Icons.send, color: amber),
+                      onPressed: post,
+                    ),
+                  ),
+                  onSubmitted: (_) => post(),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    ),
   );
 }
