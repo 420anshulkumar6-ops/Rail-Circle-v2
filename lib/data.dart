@@ -1,9 +1,12 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_remote_config/firebase_remote_config.dart';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'theme.dart';
@@ -11,8 +14,14 @@ import 'theme.dart';
 const _key = String.fromEnvironment('FB_API_KEY'),
     _app = String.fromEnvironment('FB_APP_ID'),
     _sender = String.fromEnvironment('FB_SENDER_ID'),
-    _project = String.fromEnvironment('FB_PROJECT_ID');
+    _project = String.fromEnvironment('FB_PROJECT_ID'),
+    _defaultCfUrl = String.fromEnvironment('CF_WORKER_URL');
 const demo = _key == '';
+
+String chatBackend = 'firebase'; // 'firebase' or 'cloudflare' via Remote Config
+String cfWorkerUrl = _defaultCfUrl;
+bool get useCloudflareChat =>
+    !demo && chatBackend == 'cloudflare' && cfWorkerUrl.isNotEmpty;
 
 late SharedPreferences prefs;
 final pins = ValueNotifier<List<String>>([]);
@@ -48,6 +57,25 @@ Future<void> initStore() async {
         projectId: _project,
       ),
     );
+    try {
+      final rc = FirebaseRemoteConfig.instance;
+      await rc.setDefaults({
+        'chat_backend': 'firebase',
+        'cf_worker_url': _defaultCfUrl,
+      });
+      await rc.setConfigSettings(
+        RemoteConfigSettings(
+          fetchTimeout: const Duration(seconds: 5),
+          minimumFetchInterval: const Duration(minutes: 15),
+        ),
+      );
+      await rc.fetchAndActivate();
+      chatBackend = rc.getString('chat_backend');
+      final rcUrl = rc.getString('cf_worker_url').trim();
+      if (rcUrl.isNotEmpty) cfWorkerUrl = rcUrl;
+    } catch (_) {
+      // Fallback safely to default firebase backend if Remote Config fails
+    }
   }
 }
 
@@ -245,6 +273,42 @@ Stream<List<Msg>> messages(String room) {
       c.onCancel = () => _tick.removeListener(f);
     });
   }
+  if (useCloudflareChat) {
+    return Stream.multi((c) {
+      Future<void> poll() async {
+        try {
+          final res = await http.get(
+            Uri.parse(
+              '$cfWorkerUrl/messages?room=${Uri.encodeComponent(room)}',
+            ),
+          );
+          if (res.statusCode == 200 && !c.isClosed) {
+            final data = jsonDecode(res.body) as List<dynamic>;
+            c.add([
+              for (final item in data)
+                Msg(
+                  item['id'].toString(),
+                  item['text'] as String,
+                  author: (item['author'] as String?) ?? 'Passenger',
+                  timeLabel: (item['timeLabel'] as String?) ?? 'Now',
+                  likes: (item['likes'] as int?) ?? 0,
+                  dislikes: (item['dislikes'] as int?) ?? 0,
+                ),
+            ]);
+          }
+        } catch (_) {}
+      }
+
+      poll();
+      final timer = Timer.periodic(const Duration(seconds: 4), (_) => poll());
+      void onTick() => poll();
+      _tick.addListener(onTick);
+      c.onCancel = () {
+        timer.cancel();
+        _tick.removeListener(onTick);
+      };
+    });
+  }
   return db
       .collection('rooms/$room/messages')
       .orderBy('time', descending: true)
@@ -315,6 +379,29 @@ Future<String?> send(String room, String text) async {
     _tick.value++;
     return null;
   }
+  if (useCloudflareChat) {
+    final res = await http.post(
+      Uri.parse('$cfWorkerUrl/messages'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'room': room,
+        'uid': user!.uid,
+        'author': userName,
+        'text': clean,
+      }),
+    );
+    if (res.statusCode >= 400) return 'Server error (${res.statusCode})';
+    _tick.value++;
+    final b = db.batch();
+    for (final p in periods) {
+      b.set(db.doc('scores/$p/users/${user!.uid}'), {
+        'name': userName,
+        'count': FieldValue.increment(1),
+      }, SetOptions(merge: true));
+    }
+    await b.commit();
+    return null;
+  }
   final b = db.batch();
   b.set(db.collection('rooms/$room/messages').doc(), {
     'uid': user!.uid,
@@ -337,6 +424,20 @@ Future<String?> send(String room, String text) async {
 Future<void> vote(String room, Msg m, bool up) async {
   if (demo) {
     up ? m.likes++ : m.dislikes++;
+    _tick.value++;
+    return;
+  }
+  if (useCloudflareChat) {
+    await http.post(
+      Uri.parse('$cfWorkerUrl/vote'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'room': room,
+        'msgId': m.id,
+        'uid': user!.uid,
+        'up': up,
+      }),
+    );
     _tick.value++;
     return;
   }
