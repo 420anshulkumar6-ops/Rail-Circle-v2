@@ -12,5 +12,7 @@ dependencies:
   url_launcher: any
   share_plus: any
   path_provider: any
+  firebase_remote_config: any
+  http: any
 flutter:
   uses-material-design: true
