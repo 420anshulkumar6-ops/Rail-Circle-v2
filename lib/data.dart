@@ -18,6 +18,8 @@ late SharedPreferences prefs;
 final pins = ValueNotifier<List<String>>([]);
 final recentTrains = ValueNotifier<List<String>>([]);
 final recentStations = ValueNotifier<List<String>>([]);
+final blockedUsers = ValueNotifier<Set<String>>({});
+bool acceptedGuidelines = false;
 
 Future<void> initStore() async {
   prefs = await SharedPreferences.getInstance();
@@ -27,6 +29,8 @@ Future<void> initStore() async {
   recentStations.value =
       prefs.getStringList('recent_stations') ??
       ['Ghaziabad', 'New Delhi', 'Hapur'];
+  blockedUsers.value = (prefs.getStringList('blocked_users') ?? []).toSet();
+  acceptedGuidelines = prefs.getBool('accepted_guidelines') ?? false;
 
   final savedDark = prefs.getBool('is_dark');
   if (savedDark != null) {
@@ -45,6 +49,25 @@ Future<void> initStore() async {
       ),
     );
   }
+}
+
+void blockUser(String author) {
+  final clean = author.trim();
+  if (clean.isEmpty) return;
+  final next = {...blockedUsers.value, clean};
+  blockedUsers.value = next;
+  prefs.setStringList('blocked_users', next.toList());
+}
+
+void unblockUser(String author) {
+  final next = {...blockedUsers.value}..remove(author);
+  blockedUsers.value = next;
+  prefs.setStringList('blocked_users', next.toList());
+}
+
+void acceptGuidelines() {
+  acceptedGuidelines = true;
+  prefs.setBool('accepted_guidelines', true);
 }
 
 void saveTheme(bool isDark) {
@@ -92,6 +115,25 @@ String? get userPhoto => user?.photoURL;
 Future<void> login() =>
     FirebaseAuth.instance.signInWithProvider(GoogleAuthProvider());
 Future<void> logout() => FirebaseAuth.instance.signOut();
+
+Future<void> deleteAccount() async {
+  await prefs.clear();
+  pins.value = [];
+  recentTrains.value = [];
+  recentStations.value = [];
+  blockedUsers.value = {};
+  acceptedGuidelines = false;
+  mstPasses.value = [];
+  journeyReminders.value = [];
+  if (!demo && user != null) {
+    final uid = user!.uid;
+    await db.collection('deletion_requests').add({
+      'uid': uid,
+      'time': FieldValue.serverTimestamp(),
+    });
+    await user!.delete();
+  }
+}
 
 class Msg {
   final String id;
