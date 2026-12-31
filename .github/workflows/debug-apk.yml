@@ -1,8 +1,5 @@
 name: Fast Debug APK
-on:
-  push:
-    branches: [main]
-  workflow_dispatch:
+on: workflow_dispatch
 
 jobs:
   debug-apk:
